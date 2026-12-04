@@ -117,6 +117,15 @@ func TestMetadata_UnmarshalBinary(t *testing.T) {
 			wantMetadata: metadata.Default.New(&metadata.Bitswap{}, &metadata.IpfsGatewayHttp{}, &metadata.FilecoinPieceHttp{}),
 		},
 		{
+			name:       "Gateway, ACL and piece",
+			givenBytes: concat(gatewayBytes, aclBytes, pieceBytes),
+			wantMetadata: metadata.Default.New(
+				&metadata.IpfsGatewayHttp{},
+				&metadata.FilecoinPieceAcl{},
+				&metadata.FilecoinPieceHttp{},
+			),
+		},
+		{
 			name:       "Three transports with an unknown one in the middle",
 			givenBytes: concat(gatewayBytes, unknownEmptyBytes, pieceBytes),
 			wantMetadata: metadata.Default.New(
@@ -156,9 +165,11 @@ var (
 	gatewayBytes = []byte{0xa0, 0x12, 0x00}
 	pieceBytes   = []byte{0xb0, 0x12, 0x00}
 	// unknownEmptyID is not registered in metadata.Default; its entry is
-	// length-prefixed with an empty payload.
-	unknownEmptyID    = multicodec.Code(0x0922)
-	unknownEmptyBytes = []byte{0xa2, 0x12, 0x00}
+	// length-prefixed with an empty payload. It sorts between the gateway and
+	// piece transports, so tests can put it in the middle of sorted metadata.
+	unknownEmptyID    = multicodec.Code(0x0923)
+	unknownEmptyBytes = []byte{0xa3, 0x12, 0x00}
+	aclBytes          = []byte{0xa2, 0x12, 0x00}
 )
 
 func concat(parts ...[]byte) []byte {
