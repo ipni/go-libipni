@@ -18,7 +18,10 @@ var (
 
 // Unknown represents an unparsed metadata payload
 type Unknown struct {
-	Code    multicodec.Code
+	Code multicodec.Code
+	// Payload is the whole entry: the code, the uvarint length and the
+	// payload bytes, as MarshalBinary returns it. Typed protocols such as
+	// FilecoinPieceAcl keep only the bytes after the length instead.
 	Payload []byte
 }
 

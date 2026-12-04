@@ -71,6 +71,7 @@ func init() {
 	d.protocols[multicodec.TransportGraphsyncFilecoinv1] = func() Protocol { return &GraphsyncFilecoinV1{} }
 	d.protocols[multicodec.TransportIpfsGatewayHttp] = func() Protocol { return &IpfsGatewayHttp{} }
 	d.protocols[multicodec.TransportFilecoinPieceHttp] = func() Protocol { return &FilecoinPieceHttp{} }
+	d.protocols[transportFilecoinPieceAcl] = func() Protocol { return &FilecoinPieceAcl{} }
 	Default = &d
 }
 
