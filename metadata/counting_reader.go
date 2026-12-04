@@ -12,10 +12,26 @@ type countingReader struct {
 	r         io.Reader
 }
 
+// maxConsecutiveEmptyReads is how many times in a row ReadByte accepts a Read
+// that returns neither a byte nor an error, as bufio.Reader does.
+const maxConsecutiveEmptyReads = 100
+
+// ReadByte implements io.ByteReader. It returns the byte whenever one was
+// read, even if Read returned it together with an error such as io.EOF. A Read
+// that returns neither a byte nor an error is retried, and after
+// maxConsecutiveEmptyReads such reads ReadByte returns io.ErrNoProgress.
 func (c *countingReader) ReadByte() (byte, error) {
-	b := []byte{0}
-	_, err := c.Read(b)
-	return b[0], err
+	var b [1]byte
+	for range maxConsecutiveEmptyReads {
+		n, err := c.Read(b[:])
+		if n == 1 {
+			return b[0], nil
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	return 0, io.ErrNoProgress
 }
 
 func (c *countingReader) Read(b []byte) (n int, err error) {
