@@ -36,6 +36,10 @@ type (
 	}
 
 	// Protocol represents the retrieval transport protocol of an advertisement.
+	//
+	// When UnmarshalBinary or ReadFrom returns an error, the state of the
+	// Protocol is undefined: it may hold partly decoded or earlier values,
+	// and must not be used.
 	Protocol interface {
 		encoding.BinaryMarshaler
 		encoding.BinaryUnmarshaler
@@ -156,10 +160,11 @@ func (m *Metadata) MarshalBinary() ([]byte, error) {
 }
 
 // UnmarshalBinary implements encoding.BinaryUnmarshaler.
+//
+// If a transport fails to decode, UnmarshalBinary returns the error and m
+// keeps the transports decoded before it.
 func (m *Metadata) UnmarshalBinary(data []byte) error {
-	var read int64
-	for read < int64(len(data)) {
-		data = data[read:]
+	for len(data) > 0 {
 		v, _, err := varint.FromUvarint(data)
 		if err != nil {
 			return err
@@ -172,8 +177,11 @@ func (m *Metadata) UnmarshalBinary(data []byte) error {
 		if err != nil {
 			return err
 		}
+		if tLen <= 0 || tLen > int64(len(data)) {
+			return fmt.Errorf("transport %s: invalid decoded length %d", id, tLen)
+		}
 		m.protocols = append(m.protocols, t)
-		read += tLen
+		data = data[tLen:]
 	}
 	return m.Validate()
 }

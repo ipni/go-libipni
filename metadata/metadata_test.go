@@ -1,7 +1,11 @@
 package metadata_test
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/ipfs/go-test/random"
@@ -106,6 +110,30 @@ func TestMetadata_UnmarshalBinary(t *testing.T) {
 			givenBytes:   append(unknownData, varint.ToUvarint(uint64(multicodec.TransportBitswap))...),
 			wantMetadata: metadata.Default.New(unknownMetadata, &metadata.Bitswap{}),
 		},
+		{
+			name:         "Three known transports",
+			givenBytes:   concat(bitswapBytes, gatewayBytes, pieceBytes),
+			wantMetadata: metadata.Default.New(&metadata.Bitswap{}, &metadata.IpfsGatewayHttp{}, &metadata.FilecoinPieceHttp{}),
+		},
+		{
+			name:       "Three transports with an unknown one in the middle",
+			givenBytes: concat(gatewayBytes, unknownEmptyBytes, pieceBytes),
+			wantMetadata: metadata.Default.New(
+				&metadata.IpfsGatewayHttp{},
+				&metadata.Unknown{Code: unknownEmptyID, Payload: unknownEmptyBytes},
+				&metadata.FilecoinPieceHttp{},
+			),
+		},
+		{
+			name:       "Four transports",
+			givenBytes: concat(bitswapBytes, gatewayBytes, unknownEmptyBytes, pieceBytes),
+			wantMetadata: metadata.Default.New(
+				&metadata.Bitswap{},
+				&metadata.IpfsGatewayHttp{},
+				&metadata.Unknown{Code: unknownEmptyID, Payload: unknownEmptyBytes},
+				&metadata.FilecoinPieceHttp{},
+			),
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -122,6 +150,32 @@ func TestMetadata_UnmarshalBinary(t *testing.T) {
 	}
 }
 
+var (
+	bitswapBytes = []byte{0x80, 0x12}
+	gatewayBytes = []byte{0xa0, 0x12, 0x00}
+	pieceBytes   = []byte{0xb0, 0x12, 0x00}
+	// unknownEmptyID is not registered in metadata.Default; its entry is
+	// length-prefixed with an empty payload.
+	unknownEmptyID    = multicodec.Code(0x0922)
+	unknownEmptyBytes = []byte{0xa2, 0x12, 0x00}
+)
+
+func concat(parts ...[]byte) []byte {
+	var out []byte
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out
+}
+
+func TestMetadata_UnmarshalBinaryKeepsDecodedTransportsOnError(t *testing.T) {
+	subject := metadata.Default.New()
+	// The gateway entry is missing its trailing 0x00.
+	err := subject.UnmarshalBinary(concat(bitswapBytes, unknownEmptyBytes, []byte{0xa0, 0x12}))
+	require.Error(t, err)
+	require.Equal(t, []multicodec.Code{multicodec.TransportBitswap, unknownEmptyID}, subject.Protocols())
+}
+
 func makeUnknownData(code multicodec.Code) []byte {
 	id := uint64(code)
 	contents := []byte("hello")
@@ -132,4 +186,40 @@ func makeUnknownData(code multicodec.Code) []byte {
 	varint.PutUvarint(data[codeSize:], uint64(len(contents)))
 	copy(data[codeSize+sizeSize:], contents)
 	return data
+}
+
+// badLengthProtocol is a Protocol whose ReadFrom reports a fixed number of
+// bytes read, to test how Metadata handles a wrong count.
+type badLengthProtocol struct {
+	n     int64
+	calls *int
+}
+
+func (p *badLengthProtocol) ID() multicodec.Code               { return unknownEmptyID }
+func (p *badLengthProtocol) MarshalBinary() ([]byte, error)    { return unknownEmptyBytes, nil }
+func (p *badLengthProtocol) UnmarshalBinary(data []byte) error { return nil }
+
+func (p *badLengthProtocol) ReadFrom(r io.Reader) (int64, error) {
+	// Without the length check, a count of 0 makes UnmarshalBinary decode
+	// the same bytes again and again, adding a protocol each time, until
+	// memory runs out. Fail on the second call instead.
+	*p.calls++
+	if *p.calls > 1 {
+		return 0, errors.New("ReadFrom called again: decoded length was not checked")
+	}
+	return p.n, nil
+}
+
+func TestMetadata_UnmarshalBinaryRejectsInvalidDecodedLength(t *testing.T) {
+	for _, n := range []int64{0, -1, int64(len(unknownEmptyBytes)) + 1} {
+		var calls int
+		mc := metadata.Default.WithProtocol(unknownEmptyID, func() metadata.Protocol {
+			return &badLengthProtocol{n: n, calls: &calls}
+		})
+		subject := mc.New()
+		// Without the check, 0 calls ReadFrom again and -1 or len+1 panic.
+		err := subject.UnmarshalBinary(slices.Concat(gatewayBytes, unknownEmptyBytes))
+		require.ErrorContains(t, err, fmt.Sprintf("invalid decoded length %d", n))
+		require.Equal(t, []multicodec.Code{multicodec.TransportIpfsGatewayHttp}, subject.Protocols())
+	}
 }
