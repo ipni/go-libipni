@@ -12,10 +12,19 @@ type countingReader struct {
 	r         io.Reader
 }
 
+// ReadByte implements io.ByteReader. It returns the byte whenever one was
+// read, even if Read returned it together with an error such as io.EOF, and
+// returns io.ErrNoProgress when Read returns neither a byte nor an error.
 func (c *countingReader) ReadByte() (byte, error) {
-	b := []byte{0}
-	_, err := c.Read(b)
-	return b[0], err
+	var b [1]byte
+	n, err := c.Read(b[:])
+	if n == 1 {
+		return b[0], nil
+	}
+	if err == nil {
+		err = io.ErrNoProgress
+	}
+	return 0, err
 }
 
 func (c *countingReader) Read(b []byte) (n int, err error) {
