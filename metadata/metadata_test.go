@@ -1,6 +1,7 @@
 package metadata_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -222,4 +223,19 @@ func TestMetadata_UnmarshalBinaryRejectsInvalidDecodedLength(t *testing.T) {
 		require.ErrorContains(t, err, fmt.Sprintf("invalid decoded length %d", n))
 		require.Equal(t, []multicodec.Code{multicodec.TransportIpfsGatewayHttp}, subject.Protocols())
 	}
+}
+
+func TestMetadata_UnmarshalBinaryLength(t *testing.T) {
+	// MaxMetadataSize bytes of bitswap entries, the smallest transport.
+	maxBitswaps := bytes.Repeat(bitswapBytes, metadata.MaxMetadataSize/len(bitswapBytes))
+	require.Len(t, maxBitswaps, metadata.MaxMetadataSize)
+
+	subject := metadata.Default.New()
+	require.NoError(t, subject.UnmarshalBinary(maxBitswaps))
+	require.Len(t, subject.Protocols(), metadata.MaxMetadataSize/len(bitswapBytes))
+
+	subject = metadata.Default.New()
+	err := subject.UnmarshalBinary(slices.Concat(maxBitswaps, []byte{0x00}))
+	require.ErrorIs(t, err, metadata.ErrTooLong)
+	require.Empty(t, subject.Protocols())
 }
