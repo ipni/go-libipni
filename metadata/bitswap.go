@@ -36,13 +36,10 @@ func (b Bitswap) UnmarshalBinary(data []byte) error {
 func (b Bitswap) ReadFrom(r io.Reader) (n int64, err error) {
 	wantLen := len(bitswapBytes)
 	buf := make([]byte, wantLen)
-	read, err := r.Read(buf)
+	read, err := io.ReadFull(r, buf)
 	bRead := int64(read)
 	if err != nil {
-		return bRead, err
-	}
-	if wantLen != read {
-		return bRead, fmt.Errorf("expected %d readable bytes but read %d", wantLen, read)
+		return bRead, fmt.Errorf("expected %d readable bytes but read %d: %w", wantLen, read, err)
 	}
 
 	if !bytes.Equal(bitswapBytes, buf) {
