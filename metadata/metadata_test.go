@@ -239,3 +239,27 @@ func TestMetadata_UnmarshalBinaryLength(t *testing.T) {
 	require.ErrorIs(t, err, metadata.ErrTooLong)
 	require.Empty(t, subject.Protocols())
 }
+
+// panickingProtocol is a Protocol whose ReadFrom panics, standing in for a
+// decoder bug.
+type panickingProtocol struct{}
+
+func (p *panickingProtocol) ID() multicodec.Code               { return unknownEmptyID }
+func (p *panickingProtocol) MarshalBinary() ([]byte, error)    { return unknownEmptyBytes, nil }
+func (p *panickingProtocol) UnmarshalBinary(data []byte) error { return nil }
+func (p *panickingProtocol) ReadFrom(r io.Reader) (int64, error) {
+	panic("decoder bug")
+}
+
+func TestMetadata_UnmarshalBinaryRecoversPanic(t *testing.T) {
+	mc := metadata.Default.WithProtocol(unknownEmptyID, func() metadata.Protocol {
+		return &panickingProtocol{}
+	})
+	subject := mc.New()
+	var err error
+	require.NotPanics(t, func() {
+		err = subject.UnmarshalBinary(slices.Concat(gatewayBytes, unknownEmptyBytes))
+	})
+	require.ErrorContains(t, err, "panic while decoding metadata: decoder bug")
+	require.Equal(t, []multicodec.Code{multicodec.TransportIpfsGatewayHttp}, subject.Protocols())
+}

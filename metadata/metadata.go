@@ -166,7 +166,16 @@ func (m *Metadata) MarshalBinary() ([]byte, error) {
 //
 // data longer than MaxMetadataSize is rejected with ErrTooLong before
 // decoding, which also bounds the number of transports decoded.
-func (m *Metadata) UnmarshalBinary(data []byte) error {
+//
+// Metadata comes from providers and is not trusted. If decoding a transport
+// panics, UnmarshalBinary recovers and returns the panic as an error, so that
+// a decoder bug costs the caller one metadata value, not the process.
+func (m *Metadata) UnmarshalBinary(data []byte) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic while decoding metadata: %v", r)
+		}
+	}()
 	if len(data) > MaxMetadataSize {
 		return fmt.Errorf("%w: metadata length %d exceeds %d", ErrTooLong, len(data), MaxMetadataSize)
 	}
