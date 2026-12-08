@@ -208,33 +208,38 @@ func (m *Metadata) UnmarshalBinary(data []byte) (err error) {
 
 // Equal checks whether this Metadata is equal with the other Metadata.
 // The two are considered equal if they have the same transports with the same order.
+//
+// Equal covers only valid metadata: transports are compared by their
+// encoding, so a transport that cannot be encoded, for example because it
+// exceeds MaxMetadataSize, is never equal to anything, not even to itself.
 func (m Metadata) Equal(other Metadata) bool {
 	if len(m.protocols) != len(other.protocols) {
 		return false
 	}
 	for i, this := range m.protocols {
-		that := other.protocols[i]
-		if !protocolEqual(this, that) {
+		equal, err := protocolEqual(this, other.protocols[i])
+		if err != nil || !equal {
 			return false
 		}
 	}
 	return true
 }
 
-func protocolEqual(one, other Protocol) bool {
+// protocolEqual reports whether two transports have the same ID and the same
+// encoding. It returns an error if either cannot be encoded.
+func protocolEqual(one, other Protocol) (bool, error) {
 	if one.ID() != other.ID() {
-		return false
+		return false, nil
 	}
-
 	oneBytes, err := one.MarshalBinary()
 	if err != nil {
-		return false
+		return false, fmt.Errorf("encoding %s: %w", one.ID(), err)
 	}
 	otherBytes, err := other.MarshalBinary()
 	if err != nil {
-		return false
+		return false, fmt.Errorf("encoding %s: %w", other.ID(), err)
 	}
-	return bytes.Equal(oneBytes, otherBytes)
+	return bytes.Equal(oneBytes, otherBytes), nil
 }
 
 func (mc *metadataContext) newTransport(id multicodec.Code) Protocol {
