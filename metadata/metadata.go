@@ -161,8 +161,9 @@ func (m *Metadata) MarshalBinary() ([]byte, error) {
 
 // UnmarshalBinary implements encoding.BinaryUnmarshaler.
 //
-// If a transport fails to decode, UnmarshalBinary returns the error and m
-// keeps the transports decoded before it.
+// UnmarshalBinary replaces the transports in m with those decoded from data.
+// If a transport fails to decode, it returns the error and m keeps the
+// transports decoded before it.
 //
 // data longer than MaxMetadataSize is rejected with ErrTooLong before
 // decoding, which also bounds the number of transports decoded.
@@ -176,6 +177,7 @@ func (m *Metadata) UnmarshalBinary(data []byte) (err error) {
 			err = fmt.Errorf("panic while decoding metadata: %v", r)
 		}
 	}()
+	m.protocols = nil
 	if len(data) > MaxMetadataSize {
 		return fmt.Errorf("%w: metadata length %d exceeds %d", ErrTooLong, len(data), MaxMetadataSize)
 	}

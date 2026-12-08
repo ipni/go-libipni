@@ -263,3 +263,14 @@ func TestMetadata_UnmarshalBinaryRecoversPanic(t *testing.T) {
 	require.ErrorContains(t, err, "panic while decoding metadata: decoder bug")
 	require.Equal(t, []multicodec.Code{multicodec.TransportIpfsGatewayHttp}, subject.Protocols())
 }
+
+func TestMetadata_UnmarshalBinaryReplacesTransports(t *testing.T) {
+	subject := metadata.Default.New()
+	require.NoError(t, subject.UnmarshalBinary(concat(bitswapBytes, gatewayBytes)))
+	require.NoError(t, subject.UnmarshalBinary(pieceBytes))
+	require.Equal(t, []multicodec.Code{multicodec.TransportFilecoinPieceHttp}, subject.Protocols())
+
+	// A failed decode also starts from no transports.
+	require.Error(t, subject.UnmarshalBinary(concat(gatewayBytes, []byte{0x80})))
+	require.Equal(t, []multicodec.Code{multicodec.TransportIpfsGatewayHttp}, subject.Protocols())
+}
