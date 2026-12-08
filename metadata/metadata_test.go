@@ -274,3 +274,26 @@ func TestMetadata_UnmarshalBinaryReplacesTransports(t *testing.T) {
 	require.Error(t, subject.UnmarshalBinary(concat(gatewayBytes, []byte{0x80})))
 	require.Equal(t, []multicodec.Code{multicodec.TransportIpfsGatewayHttp}, subject.Protocols())
 }
+
+func TestMetadata_MarshalBinaryKeepsOrderOfSameCode(t *testing.T) {
+	// Enough transports to go past the insertion sort that sort.Sort uses
+	// for short slices. Codes 0x0923 and 0x0924 are interleaved, so sorting
+	// has to move entries; within each code the payloads are in order.
+	var data, want23, want24 []byte
+	for i := range 60 {
+		entry := unknownEntry(0x0923, 1, []byte{byte(i)})
+		if i%3 == 0 {
+			entry = unknownEntry(0x0924, 1, []byte{byte(i)})
+			want24 = append(want24, entry...)
+		} else {
+			want23 = append(want23, entry...)
+		}
+		data = append(data, entry...)
+	}
+
+	subject := metadata.Default.New()
+	require.NoError(t, subject.UnmarshalBinary(data))
+	got, err := subject.MarshalBinary()
+	require.NoError(t, err)
+	require.Equal(t, concat(want23, want24), got)
+}

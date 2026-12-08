@@ -84,13 +84,14 @@ func (mc *metadataContext) WithProtocol(id multicodec.Code, factory func() Proto
 	return &derived
 }
 
-// New instantiates a new Metadata with the given transports.
+// New instantiates a new Metadata with the given transports, sorted by
+// transport code. Transports with the same code keep their order.
 func (mc *metadataContext) New(t ...Protocol) Metadata {
 	metadata := Metadata{
 		mc:        mc,
 		protocols: t,
 	}
-	sort.Sort(&metadata)
+	sort.Stable(&metadata)
 	return metadata
 }
 
@@ -143,9 +144,11 @@ func (m *Metadata) Protocols() []multicodec.Code {
 	return out
 }
 
-// MarshalBinary implements encoding.BinaryMarshaler.
+// MarshalBinary implements encoding.BinaryMarshaler. It sorts the transports
+// by code. Transports with the same code keep their order, so the encoding
+// does not depend on the sort algorithm.
 func (m *Metadata) MarshalBinary() ([]byte, error) {
-	sort.Sort(m)
+	sort.Stable(m)
 	var buf bytes.Buffer
 	for _, meta := range m.protocols {
 		binary, err := meta.MarshalBinary()
