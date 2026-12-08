@@ -32,6 +32,9 @@ func fuzzSeeds(t testing.TB) [][]byte {
 		unknownEmptyBytes,
 		gsBytes,
 		makeUnknownData(0x0923),
+		aclBytes,
+		concat([]byte{0xa2, 0x12, 0x05}, []byte("hello")),
+		concat(gatewayBytes, aclBytes, unknownEmptyBytes, pieceBytes),
 		concat(bitswapBytes, gsBytes, gatewayBytes, unknownEmptyBytes, pieceBytes),
 		concat(gatewayBytes, unknownEmptyBytes, pieceBytes),
 		// An unknown transport declaring a payload length of 2^62.
@@ -134,6 +137,8 @@ func newProtocol(code multicodec.Code) metadata.Protocol {
 		return &metadata.IpfsGatewayHttp{}
 	case multicodec.TransportFilecoinPieceHttp:
 		return &metadata.FilecoinPieceHttp{}
+	case aclCode:
+		return &metadata.FilecoinPieceAcl{}
 	default:
 		return &metadata.Unknown{}
 	}

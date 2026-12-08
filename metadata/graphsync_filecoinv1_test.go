@@ -3,6 +3,7 @@ package metadata_test
 import (
 	"bytes"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/ipfs/go-test/random"
@@ -65,13 +66,21 @@ func TestGraphsyncFilecoinV1_FollowedByOtherTransports(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("Metadata decodes the transports after graphsync", func(t *testing.T) {
-		data := concat(bitswapBytes, gsBytes, gatewayBytes, unknownEmptyBytes, pieceBytes)
+		data := slices.Concat(
+			bitswapBytes,
+			gsBytes,
+			gatewayBytes,
+			aclBytes,
+			unknownEmptyBytes,
+			pieceBytes,
+		)
 		subject := metadata.Default.New()
 		require.NoError(t, subject.UnmarshalBinary(data))
 		want := metadata.Default.New(
 			&metadata.Bitswap{},
 			gs,
 			&metadata.IpfsGatewayHttp{},
+			&metadata.FilecoinPieceAcl{},
 			&metadata.Unknown{Code: unknownEmptyID, Payload: unknownEmptyBytes},
 			&metadata.FilecoinPieceHttp{},
 		)
