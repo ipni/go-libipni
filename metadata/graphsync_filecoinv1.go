@@ -56,13 +56,23 @@ func (dtm *GraphsyncFilecoinV1) MarshalBinary() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// UnmarshalBinary implements encoding.BinaryUnmarshaler.
+// UnmarshalBinary implements encoding.BinaryUnmarshaler. data must hold
+// exactly one graphsync metadata entry.
 func (dtm *GraphsyncFilecoinV1) UnmarshalBinary(data []byte) error {
 	r := bytes.NewReader(data)
-	_, err := dtm.ReadFrom(r)
-	return err
+	n, err := dtm.ReadFrom(r)
+	if err != nil {
+		return err
+	}
+	if n != int64(len(data)) {
+		return fmt.Errorf("unexpected %d bytes after %s metadata", int64(len(data))-n, multicodec.TransportGraphsyncFilecoinv1)
+	}
+	return nil
 }
 
+// ReadFrom reads one graphsync metadata entry from r. The entry has no length
+// prefix, so ReadFrom stops at the end of its DAG-CBOR object and leaves the
+// rest of r unread, for the transports that follow it in Metadata.
 func (dtm *GraphsyncFilecoinV1) ReadFrom(r io.Reader) (n int64, err error) {
 	cr := &countingReader{r: r}
 	v, err := varint.ReadUvarint(cr)
@@ -75,7 +85,11 @@ func (dtm *GraphsyncFilecoinV1) ReadFrom(r io.Reader) (n int64, err error) {
 	}
 
 	nb := graphSyncFilecoinV1Prototype.NewBuilder()
-	err = dagcbor.Decode(nb, cr)
+	// Same options as dagcbor.Decode, but without reading past the object.
+	err = dagcbor.DecodeOptions{
+		AllowLinks:         true,
+		DontParseBeyondEnd: true,
+	}.Decode(nb, cr)
 	if err != nil {
 		return cr.readCount, err
 	}

@@ -36,6 +36,10 @@ type (
 	}
 
 	// Protocol represents the retrieval transport protocol of an advertisement.
+	//
+	// When UnmarshalBinary or ReadFrom returns an error, the state of the
+	// Protocol is undefined: it may hold partly decoded or earlier values,
+	// and must not be used.
 	Protocol interface {
 		encoding.BinaryMarshaler
 		encoding.BinaryUnmarshaler
@@ -80,13 +84,14 @@ func (mc *metadataContext) WithProtocol(id multicodec.Code, factory func() Proto
 	return &derived
 }
 
-// New instantiates a new Metadata with the given transports.
+// New instantiates a new Metadata with the given transports, sorted by
+// transport code. Transports with the same code keep their order.
 func (mc *metadataContext) New(t ...Protocol) Metadata {
 	metadata := Metadata{
 		mc:        mc,
 		protocols: t,
 	}
-	sort.Sort(&metadata)
+	sort.Stable(&metadata)
 	return metadata
 }
 
@@ -139,9 +144,11 @@ func (m *Metadata) Protocols() []multicodec.Code {
 	return out
 }
 
-// MarshalBinary implements encoding.BinaryMarshaler.
+// MarshalBinary implements encoding.BinaryMarshaler. It sorts the transports
+// by code. Transports with the same code keep their order, so the encoding
+// does not depend on the sort algorithm.
 func (m *Metadata) MarshalBinary() ([]byte, error) {
-	sort.Sort(m)
+	sort.Stable(m)
 	var buf bytes.Buffer
 	for _, meta := range m.protocols {
 		binary, err := meta.MarshalBinary()
@@ -156,10 +163,28 @@ func (m *Metadata) MarshalBinary() ([]byte, error) {
 }
 
 // UnmarshalBinary implements encoding.BinaryUnmarshaler.
-func (m *Metadata) UnmarshalBinary(data []byte) error {
-	var read int64
-	for read < int64(len(data)) {
-		data = data[read:]
+//
+// UnmarshalBinary replaces the transports in m with those decoded from data.
+// If a transport fails to decode, it returns the error and m keeps the
+// transports decoded before it.
+//
+// data longer than MaxMetadataSize is rejected with ErrTooLong before
+// decoding, which also bounds the number of transports decoded.
+//
+// Metadata comes from providers and is not trusted. If decoding a transport
+// panics, UnmarshalBinary recovers and returns the panic as an error, so that
+// a decoder bug costs the caller one metadata value, not the process.
+func (m *Metadata) UnmarshalBinary(data []byte) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic while decoding metadata: %v", r)
+		}
+	}()
+	m.protocols = nil
+	if len(data) > MaxMetadataSize {
+		return fmt.Errorf("%w: metadata length %d exceeds %d", ErrTooLong, len(data), MaxMetadataSize)
+	}
+	for len(data) > 0 {
 		v, _, err := varint.FromUvarint(data)
 		if err != nil {
 			return err
@@ -172,41 +197,49 @@ func (m *Metadata) UnmarshalBinary(data []byte) error {
 		if err != nil {
 			return err
 		}
+		if tLen <= 0 || tLen > int64(len(data)) {
+			return fmt.Errorf("transport %s: invalid decoded length %d", id, tLen)
+		}
 		m.protocols = append(m.protocols, t)
-		read += tLen
+		data = data[tLen:]
 	}
 	return m.Validate()
 }
 
 // Equal checks whether this Metadata is equal with the other Metadata.
 // The two are considered equal if they have the same transports with the same order.
+//
+// Equal covers only valid metadata: transports are compared by their
+// encoding, so a transport that cannot be encoded, for example because it
+// exceeds MaxMetadataSize, is never equal to anything, not even to itself.
 func (m Metadata) Equal(other Metadata) bool {
 	if len(m.protocols) != len(other.protocols) {
 		return false
 	}
 	for i, this := range m.protocols {
-		that := other.protocols[i]
-		if !protocolEqual(this, that) {
+		equal, err := protocolEqual(this, other.protocols[i])
+		if err != nil || !equal {
 			return false
 		}
 	}
 	return true
 }
 
-func protocolEqual(one, other Protocol) bool {
+// protocolEqual reports whether two transports have the same ID and the same
+// encoding. It returns an error if either cannot be encoded.
+func protocolEqual(one, other Protocol) (bool, error) {
 	if one.ID() != other.ID() {
-		return false
+		return false, nil
 	}
-
 	oneBytes, err := one.MarshalBinary()
 	if err != nil {
-		return false
+		return false, fmt.Errorf("encoding %s: %w", one.ID(), err)
 	}
 	otherBytes, err := other.MarshalBinary()
 	if err != nil {
-		return false
+		return false, fmt.Errorf("encoding %s: %w", other.ID(), err)
 	}
-	return bytes.Equal(oneBytes, otherBytes)
+	return bytes.Equal(oneBytes, otherBytes), nil
 }
 
 func (mc *metadataContext) newTransport(id multicodec.Code) Protocol {
