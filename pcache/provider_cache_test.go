@@ -10,11 +10,13 @@ import (
 	"net/http/httptest"
 	"path"
 	"sync/atomic"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/ipni/go-libipni/find/model"
+	"github.com/ipni/go-libipni/apierror"
 	"github.com/ipni/go-libipni/pcache"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/multiformats/go-multiaddr"
@@ -417,4 +419,36 @@ func TestTTL(t *testing.T) {
 		require.Nil(t, pinfo)
 		require.Equal(t, int32(2), src.callFetch.Load())
 	})
+}
+
+func TestHTTPSourceFetchReturnsAPIErrorOnServerError(t *testing.T) {
+	p1 := peer.ID("peer-500")
+	p2 := peer.ID("peer-404")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/"+p1.String()) {
+			http.Error(w, "internal failure", http.StatusInternalServerError)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	src, err := pcache.NewHTTPSource(srv.URL, nil)
+	require.NoError(t, err)
+
+	// HTTP 500 must return *apierror.Error with status 500, not (nil, nil).
+	info, err := src.Fetch(t.Context(), p1)
+	require.Nil(t, info)
+	require.Error(t, err)
+	var apiErr *apierror.Error
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusInternalServerError, apiErr.Status())
+
+	// HTTP 404 continues to return *apierror.Error with status 404.
+	info, err = src.Fetch(t.Context(), p2)
+	require.Nil(t, info)
+	require.Error(t, err)
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusNotFound, apiErr.Status())
 }

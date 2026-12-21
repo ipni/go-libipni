@@ -74,9 +74,6 @@ func (s *httpSource) Fetch(ctx context.Context, pid peer.ID) (*model.ProviderInf
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode != http.StatusNotFound {
-			return nil, nil
-		}
 		return nil, apierror.FromResponse(resp.StatusCode, body)
 	}
 
